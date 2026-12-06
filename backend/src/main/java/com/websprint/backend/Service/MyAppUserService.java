@@ -1,7 +1,12 @@
 package com.websprint.backend.Service;
 
 import java.security.SecureRandom;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -11,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import com.websprint.backend.Model.MyAppUser;
 import com.websprint.backend.Repository.MyAppUserRepository;
+import com.websprint.backend.Security.AppUserDetails;
 
 @Service
 public class MyAppUserService implements UserDetailsService {
@@ -48,6 +54,56 @@ public class MyAppUserService implements UserDetailsService {
                 .build();
         } else {
             throw new UsernameNotFoundException("User not found with identifier: " + username);
+        }
+    }
+
+    // ==================================================
+    // PER-REQUEST USER LOOKUP (used by JwtAuthFilter)
+    // ==================================================
+
+    private record CachedUser(AppUserDetails details, long expiresAtMs) { }
+
+    // How long a looked-up user is reused before the database is asked again.
+    private static final long REQUEST_USER_TTL_MS = 60_000;
+
+    private final Map<String, CachedUser> requestUserCache = new ConcurrentHashMap<>();
+
+    /**
+     * Looks the user up for an incoming request that already carries a valid JWT.
+     * Remembers the result for a minute, so a page that fires several API calls
+     * costs one database lookup instead of one per call. Nothing here is ever
+     * compared against a password, so a stale entry can't let anyone log in
+     * with the wrong password. Throws UsernameNotFoundException (never cached)
+     * if the account no longer exists.
+     */
+    public AppUserDetails loadUserForRequest(String email) {
+        long now = System.currentTimeMillis();
+
+        CachedUser hit = requestUserCache.get(email);
+        if (hit != null && hit.expiresAtMs() > now) {
+            return hit.details();
+        }
+
+        MyAppUser user = repository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found with identifier: " + email));
+
+        AppUserDetails details = new AppUserDetails(
+                user.getId(),
+                user.getEmail(),
+                "unused", // JwtAuthFilter never checks credentials
+                List.of(new SimpleGrantedAuthority("ROLE_USER")));
+
+        if (requestUserCache.size() > 10_000) {
+            requestUserCache.clear(); // simple safety cap
+        }
+        requestUserCache.put(email, new CachedUser(details, now + REQUEST_USER_TTL_MS));
+        return details;
+    }
+
+    /** Forget a user right away (call when the account is deleted). */
+    public void evictCachedUser(String email) {
+        if (email != null) {
+            requestUserCache.remove(email);
         }
     }
 

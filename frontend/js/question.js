@@ -84,6 +84,10 @@ async function loadQuestions() {
         // shown to the user)
         // ---------------------------------------
 
+        // Ask for the questions at the same time as the level list.
+        const questionsPromise = getQuestions(levelId);
+        questionsPromise.catch(() => {}); // handled where it's awaited below
+
         try {
 
             const levels =
@@ -117,9 +121,7 @@ async function loadQuestions() {
         // ---------------------------------------
 
         questions =
-            await getQuestions(
-                levelId
-            );
+            await questionsPromise;
 
 
         console.log(

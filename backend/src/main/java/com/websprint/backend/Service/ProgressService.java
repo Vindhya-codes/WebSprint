@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -215,13 +214,11 @@ public class ProgressService {
 
     /** All levels, grouped by subject and in level order. */
     private List<Level> allLevelsOrdered() {
-        return levelRepository.findAll(Sort.by("subject.id", "levelNumber"));
+        return levelRepository.findAllByOrderBySubjectIdAscLevelNumberAsc();
     }
 
     private List<Level> levelsInSubject(Long subjectId) {
-        return allLevelsOrdered().stream()
-                .filter(l -> l.getSubject().getId().equals(subjectId))
-                .toList();
+        return levelRepository.findBySubjectIdOrderByLevelNumber(subjectId);
     }
 
     private int indexOf(List<Level> levels, Long levelId) {

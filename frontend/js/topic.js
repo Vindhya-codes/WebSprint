@@ -45,6 +45,32 @@ async function loadSubjects() {
 
         console.log("Subjects received:", subjects);
 
+        // Work out every subject's progress at the same time (one batch of
+        // requests) instead of finishing HTML, then CSS, then JS one by one.
+        const progressBySubject = new Map();
+
+        await Promise.all(subjects.map(async subject => {
+
+            try {
+
+                if (typeof getLevels === "function" && typeof getSubjectProgress === "function") {
+                    const subjectLevels = await getLevels(subject.code);
+                    const [subjectProgress, tier] = await Promise.all([
+                        getSubjectProgress(subjectLevels),
+                        getCurrentTier(subjectLevels)
+                    ]);
+                    progressBySubject.set(subject.code, {
+                        percent: subjectProgress.percent,
+                        tier
+                    });
+                }
+
+            } catch (error) {
+                console.error(`Could not load progress for ${subject.code}:`, error);
+            }
+
+        }));
+
         container.innerHTML = "";
 
         for (const subject of subjects) {
@@ -86,21 +112,9 @@ async function loadSubjects() {
             // Real per-subject completion, if the progress module and
             // an active session are available — falls back to 0% for
             // a logged-out visitor or if either call fails.
-            let percent = 0;
-            let tier = "Beginner";
-
-            try {
-
-                if (typeof getLevels === "function" && typeof getSubjectProgress === "function") {
-                    const subjectLevels = await getLevels(subject.code);
-                    const subjectProgress = await getSubjectProgress(subjectLevels);
-                    percent = subjectProgress.percent;
-                    tier = await getCurrentTier(subjectLevels);
-                }
-
-            } catch (error) {
-                console.error(`Could not load progress for ${subject.code}:`, error);
-            }
+            const progress = progressBySubject.get(subject.code);
+            const percent = progress ? progress.percent : 0;
+            const tier = progress ? progress.tier : "Beginner";
 
             const tierIcon =
                 tier === "Advanced" ? "🔥" :

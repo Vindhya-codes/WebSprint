@@ -77,6 +77,14 @@ const lessonSubject =
         // GET LEVELS
         // ---------------------------------------
 
+        // Start downloading the lesson text and the quiz questions
+        // right now, at the same time as the level list, instead of
+        // waiting for the level list first. (levelId comes from the URL,
+        // so we don't need the level list to know what to ask for.)
+        const lessonPromise = getLesson(levelId);
+        lessonPromise.catch(() => {}); // handled where it's awaited below
+        getQuestions(levelId).catch(() => {}); // cached; loadEmbeddedQuiz reuses it
+
         const levels =
             await getLevels(subject);
 
@@ -234,7 +242,9 @@ const lessonSubject =
 
 
         const lesson =
-            await getLesson(lessonId);
+            Number(lessonId) === levelId
+                ? await lessonPromise
+                : await getLesson(lessonId);
 
 
         console.log(
