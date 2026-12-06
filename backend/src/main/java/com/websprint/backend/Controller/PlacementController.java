@@ -16,6 +16,7 @@ import com.websprint.backend.Exception.ResourceNotFoundException;
 import com.websprint.backend.Model.MyAppUser;
 import com.websprint.backend.Model.PlacementSubmitRequest;
 import com.websprint.backend.Repository.MyAppUserRepository;
+import com.websprint.backend.Security.AppUserDetails;
 import com.websprint.backend.Service.PlacementService;
 
 import jakarta.validation.Valid;
@@ -64,6 +65,11 @@ public class PlacementController {
     }
 
     private Long currentUserId(Authentication authentication) {
+        // JwtAuthFilter already loaded the user and stored the id in the
+        // Authentication, so no extra database query is needed here.
+        if (authentication.getPrincipal() instanceof AppUserDetails details) {
+            return details.getId();
+        }
         String email = authentication.getName();
         MyAppUser user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("No user found for the current session"));

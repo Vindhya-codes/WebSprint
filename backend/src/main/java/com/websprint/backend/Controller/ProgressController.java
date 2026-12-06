@@ -17,6 +17,7 @@ import com.websprint.backend.Model.StatsResponse;
 import com.websprint.backend.Model.SubmitAnswersRequest;
 import com.websprint.backend.Model.SubmitResultResponse;
 import com.websprint.backend.Repository.MyAppUserRepository;
+import com.websprint.backend.Security.AppUserDetails;
 import com.websprint.backend.Service.ProgressService;
 
 import jakarta.validation.Valid;
@@ -57,6 +58,11 @@ public class ProgressController {
     }
 
     private Long currentUserId(Authentication authentication) {
+        // JwtAuthFilter already loaded the user and stored the id in the
+        // Authentication, so no extra database query is needed here.
+        if (authentication.getPrincipal() instanceof AppUserDetails details) {
+            return details.getId();
+        }
         String email = authentication.getName();
         MyAppUser user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("No user found for the current session"));

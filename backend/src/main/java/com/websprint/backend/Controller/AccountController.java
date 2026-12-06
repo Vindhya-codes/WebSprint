@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.websprint.backend.Repository.MyAppUserRepository;
+import com.websprint.backend.Security.AppUserDetails;
 import com.websprint.backend.Service.AccountService;
+import com.websprint.backend.Service.MyAppUserService;
 
 @RestController
 @RequestMapping("/api/account")
@@ -20,10 +22,14 @@ public class AccountController {
 
     private final AccountService accountService;
     private final MyAppUserRepository userRepository;
+    private final MyAppUserService userService;
 
-    public AccountController(AccountService accountService, MyAppUserRepository userRepository) {
+    public AccountController(AccountService accountService,
+                             MyAppUserRepository userRepository,
+                             MyAppUserService userService) {
         this.accountService = accountService;
         this.userRepository = userRepository;
+        this.userService = userService;
     }
 
     @PostMapping("/delete")
@@ -31,10 +37,14 @@ public class AccountController {
         if (body == null || !"DELETE".equals(body.confirmation())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type DELETE to confirm");
         }
-        Long userId = userRepository.findByEmail(auth.getName())    
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED))
-                .getId();
+        Long userId = (auth.getPrincipal() instanceof AppUserDetails details)
+                ? details.getId()
+                : userRepository.findByEmail(auth.getName())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED))
+                        .getId();
         accountService.deleteAccount(userId);
+        // Stop accepting this account's token immediately, not a minute from now.
+        userService.evictCachedUser(auth.getName());
         return ResponseEntity.noContent().build();
     }
 }

@@ -41,7 +41,7 @@ loadSubjects();
 
     async function redirectIfPlacementTaken() {
         // Not logged in — nothing to check.
-        if (!localStorage.getItem("token")) {
+        if (!getToken()) {
             revealPage();
             return;
         }

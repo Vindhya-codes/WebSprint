@@ -50,13 +50,76 @@ async function apiFetch(endpoint, options = {}) {
 
 
 /* =====================================================
+   CONTENT CACHE
+
+   Levels, lessons and questions are the same for every user
+   and almost never change, so there's no reason to download
+   them again each time a page opens. This keeps them:
+     - in memory (instant, shared by every call on this page)
+     - in sessionStorage (survives going dashboard -> roadmap
+       -> lesson; cleared when the tab closes)
+   for 10 minutes. Calls made at the same moment share ONE
+   request, and a failed request is never cached.
+   Each caller gets its own copy, so changing the result
+   can't corrupt what other pages receive.
+===================================================== */
+
+const CONTENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const _contentCache = new Map();
+
+function cachedContent(key, loader) {
+
+    const now = Date.now();
+    const hit = _contentCache.get(key);
+
+    if (hit && now - hit.time < CONTENT_CACHE_TTL_MS) {
+        return hit.promise.then(v => structuredClone(v));
+    }
+
+    try {
+        const raw = sessionStorage.getItem("ws-cache:" + key);
+        if (raw) {
+            const saved = JSON.parse(raw);
+            if (now - saved.time < CONTENT_CACHE_TTL_MS) {
+                const promise = Promise.resolve(saved.value);
+                _contentCache.set(key, { time: saved.time, promise });
+                return promise.then(v => structuredClone(v));
+            }
+        }
+    } catch (e) { /* storage unavailable or corrupt: just fetch */ }
+
+    const promise = loader()
+        .then(value => {
+            try {
+                sessionStorage.setItem(
+                    "ws-cache:" + key,
+                    JSON.stringify({ time: Date.now(), value })
+                );
+            } catch (e) { /* storage full/blocked: memory cache still works */ }
+            return value;
+        })
+        .catch(error => {
+            _contentCache.delete(key);
+            throw error;
+        });
+
+    _contentCache.set(key, { time: now, promise });
+
+    return promise.then(v => structuredClone(v));
+}
+
+
+/* =====================================================
    GET ALL LEVELS FOR A SUBJECT
 ===================================================== */
 
 async function getLevels(subject = "HTML") {
 
-    return apiFetch(
-        `/api/subjects/${encodeURIComponent(subject)}/levels`
+    return cachedContent(
+        `levels:${subject}`,
+        () => apiFetch(
+            `/api/subjects/${encodeURIComponent(subject)}/levels`
+        )
     );
 
 }
@@ -68,8 +131,9 @@ async function getLevels(subject = "HTML") {
 
 async function getLesson(levelId) {
 
-    return apiFetch(
-        `/api/levels/${levelId}/lesson`
+    return cachedContent(
+        `lesson:${levelId}`,
+        () => apiFetch(`/api/levels/${levelId}/lesson`)
     );
 
 }
@@ -81,8 +145,9 @@ async function getLesson(levelId) {
 
 async function getQuestions(levelId) {
 
-    return apiFetch(
-        `/api/levels/${levelId}/questions`
+    return cachedContent(
+        `questions:${levelId}`,
+        () => apiFetch(`/api/levels/${levelId}/questions`)
     );
 
 }
